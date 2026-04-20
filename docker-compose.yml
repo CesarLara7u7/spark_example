@@ -1,0 +1,89 @@
+services:
+  # 1. Almacenamiento (HDFS Namenode)
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: namenode
+    volumes:
+      - namenode_data:/hadoop/dfs/name
+    environment:
+      - CLUSTER_NAME=test
+      - HADOOP_CORE_SITE_CONFIG_hadoop_proxyuser_hue_hosts=*
+      - HADOOP_CORE_SITE_CONFIG_hadoop_proxyuser_hue_groups=*
+    networks:
+      - cesar
+    ports:
+      - "9870:9870"
+
+
+  # 2. Metastore de Hive (Base de datos Postgres)
+  # Usaremos la misma que ya tenías para Spark
+  db:
+    image: postgres:15
+    container_name: postgres-db
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: metastore_db
+    networks:
+      - cesar
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # 3. Hive Server 2
+  hive-server:
+    image: bde2020/hive:2.3.2-postgresql-metastore
+    container_name: hive-server
+    depends_on:
+      - namenode
+      - db
+    environment:
+      - DB_SERVER=db
+    networks:
+      - cesar
+    ports:
+      - "10000:10000" # Hive JDBC
+      - "10002:10002" # Hive Web UI
+
+  # 4. Spark Master (Tu imagen con Scala)
+  spark-master:
+    image: spark:scala
+    container_name: spark-master
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
+    ports:
+      - "4040:4040"
+      - "7077:7077"
+    networks:
+      - cesar
+    volumes:
+      - /Users/b/Docker:/opt/spark/work-dir
+
+  # 5. HUE (Interfaz de Usuario)
+  hue:
+    image: gethue/hue:4.10.0
+    platform: linux/amd64
+    container_name: hue
+    depends_on:
+      - hive-server
+      - namenode
+    networks:
+      - cesar
+    environment:
+      # 1. Conexión a Hive (Nombre del servicio en el YAML)
+      - HIVE_SERVER_HOST=hive-server
+
+      # 2. Conexión a HDFS (Para el gestor de archivos)
+      - HDFS_CLUSTERS_DEFAULT_FS_DEFAULTFS=hdfs://namenode:8020
+      - HDFS_CLUSTERS_DEFAULT_WEBHDFS_URL=http://namenode:9870/webhdfs/v1
+
+      # 3. Evitar que busque YARN en localhost (si no tienes resourcemanager)
+      - YARN_CLUSTERS_DEFAULT_RESOURCE_MANAGER_API_URL=http://namenode:8088
+    ports:
+      - "8888:8888"
+
+networks:
+  cesar:
+    driver: bridge
+
+volumes:
+  namenode_data:
+  postgres_data:
