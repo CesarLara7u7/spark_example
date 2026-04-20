@@ -68,14 +68,11 @@ services:
     networks:
       - cesar
     environment:
-      # 1. Conexión a Hive (Nombre del servicio en el YAML)
+      # Forzamos los hosts correctos
       - HIVE_SERVER_HOST=hive-server
-
-      # 2. Conexión a HDFS (Para el gestor de archivos)
       - HDFS_CLUSTERS_DEFAULT_FS_DEFAULTFS=hdfs://namenode:8020
       - HDFS_CLUSTERS_DEFAULT_WEBHDFS_URL=http://namenode:9870/webhdfs/v1
-
-      # 3. Evitar que busque YARN en localhost (si no tienes resourcemanager)
+      # Esto desactiva el chequeo de YARN si no lo vas a usar con Spark
       - YARN_CLUSTERS_DEFAULT_RESOURCE_MANAGER_API_URL=http://namenode:8088
     ports:
       - "8888:8888"
