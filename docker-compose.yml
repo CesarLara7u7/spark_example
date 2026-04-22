@@ -3,17 +3,41 @@ services:
   namenode:
     image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
     container_name: namenode
+    restart: always
+    ports:
+      - 9870:9870
+      - 8020:8020 # Crucial para el Datanode y Hue
+    environment:
+     - CLUSTER_NAME=test
+      # Forzamos a que el Namenode se publique como 'namenode' y no como su ID de contenedor
+     - HDFS_SITE_CONFIG_dfs_namenode_rpc_address=namenode:8020
+     - HDFS_SITE_CONFIG_dfs_namenode_http_address=0.0.0.0:9870
+     - HADOOP_CORE_SITE_CONFIG_fs_defaultFS=hdfs://namenode:8020
     volumes:
       - namenode_data:/hadoop/dfs/name
-    environment:
-      - CLUSTER_NAME=test
-      - HADOOP_CORE_SITE_CONFIG_hadoop_proxyuser_hue_hosts=*
-      - HADOOP_CORE_SITE_CONFIG_hadoop_proxyuser_hue_groups=*
+    env_file:
+      - ./hadoop.env
     networks:
       - cesar
-    ports:
-      - "9870:9870"
 
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: datanode
+    restart: always
+    depends_on:
+      - namenode
+    environment:
+      - SERVICE_PRECONDITION=namenode:9870
+      - HADOOP_CORE_SITE_CONFIG_fs_defaultFS=hdfs://namenode:8020
+      - SERVICE_PRECONDITION:namenode:9870
+      - CORE_CONF_fs_defaultFS:hdfs://namenode:8020
+      # Esto obliga al datanode a resolver 'namenode' vía DNS de Docker
+    volumes:
+      - datanode_data:/hadoop/dfs/data
+    env_file:
+      - ./hadoop.env
+    networks:
+      - cesar
 
   # 2. Metastore de Hive (Base de datos Postgres)
   # Usaremos la misma que ya tenías para Spark
@@ -43,6 +67,8 @@ services:
     ports:
       - "10000:10000" # Hive JDBC
       - "10002:10002" # Hive Web UI
+    env_file:
+      - ./hadoop.env
 
   # 4. Spark Master (Tu imagen con Scala)
   spark-master:
@@ -56,6 +82,8 @@ services:
       - cesar
     volumes:
       - /Users/b/Docker:/opt/spark/work-dir
+    env_file:
+      - ./hadoop.env
 
   # 5. HUE (Interfaz de Usuario)
   hue:
@@ -67,20 +95,57 @@ services:
       - namenode
     networks:
       - cesar
+    volumes:
+      - ./z-z-hue-overrides.ini:/usr/share/hue/desktop/conf/z-z-hue-overrides.ini
     environment:
-      # Forzamos los hosts correctos
       - HIVE_SERVER_HOST=hive-server
       - HDFS_CLUSTERS_DEFAULT_FS_DEFAULTFS=hdfs://namenode:8020
       - HDFS_CLUSTERS_DEFAULT_WEBHDFS_URL=http://namenode:9870/webhdfs/v1
-      # Esto desactiva el chequeo de YARN si no lo vas a usar con Spark
       - YARN_CLUSTERS_DEFAULT_RESOURCE_MANAGER_API_URL=http://namenode:8088
     ports:
       - "8888:8888"
+    env_file:
+      - ./hadoop.env
+
+  resourcemanager:
+    image: bde2020/hadoop-resourcemanager:2.0.0-hadoop3.2.1-java8
+    container_name: resourcemanager
+    restart: always
+    environment:
+      SERVICE_PRECONDITION: "namenode:9000 namenode:9870 datanode:9864"
+    env_file:
+      - ./hadoop.env
+
+  nodemanager1:
+    image: bde2020/hadoop-nodemanager:2.0.0-hadoop3.2.1-java8
+    container_name: nodemanager
+    restart: always
+    environment:
+      SERVICE_PRECONDITION: "namenode:9000 namenode:9870 datanode:9864 resourcemanager:8088"
+    env_file:
+      - ./hadoop.env
+
+  historyserver:
+    image: bde2020/hadoop-historyserver:2.0.0-hadoop3.2.1-java8
+    container_name: historyserver
+    restart: always
+    environment:
+      SERVICE_PRECONDITION: "namenode:9000 namenode:9870 datanode:9864 resourcemanager:8088"
+    volumes:
+      - hadoop_historyserver:/hadoop/yarn/timeline
+    env_file:
+      - ./hadoop.env
 
 networks:
   cesar:
     driver: bridge
 
+configs:
+  hue_config:
+    file: ./z-custom-hue.ini
+
 volumes:
   namenode_data:
   postgres_data:
+  datanode_data:
+  hadoop_historyserver:
