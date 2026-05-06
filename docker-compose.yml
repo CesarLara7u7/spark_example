@@ -52,6 +52,8 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - cesar
 
   # 3. Hive Server 2
   metastore:
@@ -60,6 +62,11 @@ services:
     depends_on:
       - db
     environment:
+      - DB_TYPE=postgres  # Esto cambiará el '-dbType derby' por '-dbType postgres'
+      - HIVE_DB_JDBC_URL=jdbc:postgresql://db:5432/metastore_db
+      - HIVE_DB_USER=hive
+      - HIVE_DB_PASS=password
+      - SCHEMA_COMMAND=-initSchema
       - SERVICE_NAME=metastore
       - HIVE_CONF_hive_execution_engine=mr
       - SERVICE_PRECONDITION=namenode:9000 datanode:9864 postgres:5432
@@ -84,9 +91,9 @@ services:
     depends_on:
       - metastore
     environment:
-      - SERVICE_NAME='hiveserver2'
-      - SERVICE_OPTS= "-Xmx1G"
-      - HIVE_CONF_hive_execution_engine=mr
+      - SERVICE_NAME=hiveserver2
+      - HIVE_SITE_CONF_hive_metastore_uris=thrift://metastore:9083
+      - HIVE_SITE_CONF_hive_metastore_warehouse_dir=hdfs://namenode:9000/user/hive/warehouse
     ports:
       - "10000:10000" # HiveServer2 port
       - "10002:10002" # Web UI port
@@ -94,6 +101,8 @@ services:
       - ./hadoop.env
     networks:
       - cesar
+    volumes:
+      - ./hive-site.xml:/opt/hive/conf/hive-site.xml
 
   # 4. Spark Master (Tu imagen con Scala)
   spark-master:
@@ -118,6 +127,7 @@ services:
     depends_on:
       - hiveserver2
       - namenode
+      - db
     networks:
       - cesar
     volumes:
@@ -126,7 +136,13 @@ services:
       - HIVE_SERVER_HOST=hiveserver2
       - HDFS_CLUSTERS_DEFAULT_FS_DEFAULTFS=hdfs://namenode:9000
       - HDFS_CLUSTERS_DEFAULT_WEBHDFS_URL=http://namenode:9870/webhdfs/v1
-      - YARN_CLUSTERS_DEFAULT_RESOURCE_MANAGER_API_URL=http://namenode:8088
+      - YARN_CLUSTERS_DEFAULT_RESOURCE_MANAGER_API_URL=http://resourcemanager:8088
+      - DATABASE_ENGINE=django.db.backends.postgresql
+      - DATABASE_NAME=metastore_db
+      - DATABASE_USER=hive
+      - DATABASE_PASSWORD=password
+      - DATABASE_HOST=db
+      - DATABASE_PORT=5432
     ports:
       - "8888:8888"
     env_file:
